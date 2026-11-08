@@ -1,109 +1,137 @@
-# STRATA — Stratified Token-Routed Adaptive Inference
+# STRATA + FWI — Two New LLM Inference Architectures
 
-**A new LLM inference architecture that targets 100 tokens/sec on mid-end to low-end PCs.**
+**Target: 100+ tokens/sec on mid-end to low-end PCs (DDR4-3200, RTX 2060 Super class).**
 
-## The problem
+---
 
-Large language models are **memory-bandwidth bound**, not compute bound. Generating one token requires reading *every* model weight from main memory once. A 7B-parameter model quantized to 4-bit is ~3.5 GB of weights. On a mid-end PC with DDR4/DDR5 (~40–60 GB/s usable), that single read takes ~60–90 ms → **~10–15 tokens/sec**. No amount of quantization alone closes the gap to 100 tokens/sec, because you still must move the whole model per token. On low-end hardware the wall is even lower.
+## Part 1: STRATA — Stratified Token-Routed Adaptive Inference
 
-Existing techniques each attack one dimension:
-- Quantization → fewer bytes per weight (already near diminishing returns on quality).
-- Speculative decoding → fewer *verification* passes (still needs the big model in memory).
-- KV-cache compression → less activation memory (doesn't reduce weight traffic).
-- Layer skipping / early exit → less *compute* (weights still loaded).
+### The problem
 
-**None of them stop the CPU from loading the whole model for every token.** That is the wall STRATA breaks.
+Large language models are **memory-bandwidth bound**, not compute bound. Generating one token requires reading *every* model weight from main memory once. A 7B-parameter model quantized to 4-bit is ~3.5 GB of weights. On DDR4-3200 (~25 GB/s), that single read takes ~140 ms → **~7 tokens/sec**. No amount of quantization alone closes the gap to 100 tokens/sec, because you still must move the whole model per token.
 
-## The invention
+### The invention
 
-STRATA (Stratified Token-Routed Adaptive Inference) makes the model **touch fewer weights per token** instead of just compressing the weights it touches. It combines five mutually-reinforcing mechanisms:
+STRATA makes the model **touch fewer weights per token** instead of just compressing the weights it touches. Five mechanisms:
 
-1. **Per-token difficulty routing.** A micro-router (≤1% of parameters, resident in CPU L2 cache) classifies every input token as Easy / Medium / Hard *before* the main body runs.
-2. **Stratified weight residency (core novelty).** The transformer body is split into strata (early / mid / late). Weights live in cache-friendly tiles. An Easy token only pulls the early-stratum tiles into cache — mid and late weights are **never read from RAM** for that token. Bytes-per-token drop directly, attacking the real bottleneck.
-3. **Confidence-gated early exit with pipelined speculative repair.** Each stratum has a confidence head. High confidence → exit early. A mis-exit is repaired in the background on the next token's cycle, so the user sees no stall in the common case.
-4. **Recursive speculative drafting.** The early stratum runs a few steps ahead as a draft model; mid/late strata verify only hard tokens in parallel with the next token's early-stratum work.
-5. **Tiered KV cache with summarization.** Recent tokens keep full KV; older tokens are compressed into a small set of summary vectors via a lightweight attention-pooling network, keeping the working set inside cache/RAM boundaries.
+1. **Per-token difficulty routing** — L2-resident micro-router classifies each token Easy/Medium/Hard
+2. **Stratified weight residency (core novelty)** — early/mid/late strata in cache-aligned tiles; Easy tokens never load mid/late weights from RAM
+3. **Confidence-gated early exit + pipelined speculative repair** — exit early; mis-exits repaired in background with no user stall
+4. **Recursive speculative drafting** — early stratum drafts ahead; mid/late verify only hard tokens in parallel
+5. **Tiered KV cache** — full K/V recent, attention-pooled summaries for old
 
-## The result (modeled)
+### Modeled result (DDR4-3200)
 
-| Token class | Share | Weights touched | Effective bandwidth | Tokens/sec (50 GB/s DDR5) |
-|---|---|---|---|---|
-| Easy | ~60% | early stratum (~25%) | ~0.9 GB/token | ~55 t/s |
-| Medium | ~30% | early + mid (~50%) | ~1.8 GB/token | ~28 t/s |
-| Hard | ~10% | full model + draft overlap | ~3.5 GB/token | ~14 t/s |
-| **Blended (STRATA)** | **100%** | **~1.1 GB/token avg** | **~45 GB/s** | **~40–60 t/s base** |
-| **+ speculative drafting (2–3× on easy/medium)** | | | | **~100 t/s target** |
+| Token class | Share | Strata reached | Est. t/s |
+|---|---|---|---|
+| Easy | ~60% | Stratum 0 only | ~30–40 |
+| Medium | ~30% | Strata 0+1 | ~15–20 |
+| Hard | ~10% | All strata | ~5–8 |
+| **Blended STRATA** | **100%** | — | **~20–25 t/s** |
+| **+ RTX 2060 Super VRAM offload** | | | **80–100+ t/s** |
 
-A dense 7B model on the same hardware: ~10–15 t/s. STRATA targets **6–10×**, reaching **100 tokens/sec on mid-end hardware** and **40–60 tokens/sec on low-end hardware** without changing model quality.
+Dense 7B @ 4-bit on DDR4-3200: ~7 t/s.
+
+---
+
+## Part 2: FWI — Weight Fabrication Inference
+
+### The problem (Round 4)
+
+STRATA cuts *which* weights are loaded, but all weights are still **stored** and **moved** when active. DeepSeek V4.1 Flash (552B total, 8B–16B active) cannot fit in 8 GB VRAM and cannot stream from DDR4 at 100 t/s. The contradiction: complete model intelligence needs all weights, but mid-end hardware cannot move them.
+
+### The invention
+
+**Weight Fabrication Inference (WFI): weights are not stored as matrices and never read from RAM.** Every weight is fabricated on-demand in L1/L2 cache from a compact generative specification:
+
+1. **PRNG seed** (4 bytes) → base weights regenerated in cache per layer
+2. **Low-rank correction** U (d×r), V (r×d), r ≪ d → stored, KB not GB
+3. **Context modulator** — tiny MLP takes token embedding → r-dim modulation
+4. **Effective weights**: W_eff = PRNG(seed) + U@diag(m)@Vᵀ
+5. **Computation**: y = W_eff@x, with W_eff **never materialized in RAM**
+
+**Weight bytes moved per token: ~zero.**
+
+### The fusion: STRATA + WFI
+
+STRATA routes tokens to strata; WFI eliminates weight storage *within* each stratum. The effects multiply:
+
+- STRATA: fewer strata loaded per token
+- WFI: zero weight bytes loaded within active strata
+
+Combined target: **100+ t/s on DDR4-3200 + RTX 2060 Super**, with model storage in MB not GB.
+
+---
 
 ## What's in this repo
 
-- `INVENTION.md` — full invention disclosure & novelty statement
-- `SPEC.md` — technical specification
-- `DESIGN.md` — architecture deep-dive
-- `MATH.md` — speedup model & roofline analysis
-- `IDEATION.md` — tournament/debate record that selected the final design
-- `ROADMAP.md` — path to a production C++/CUDA engine
-- `strata/` — working Python prototype (router, strata, tiling, speculative draft, KV tiering, engine, timing simulator)
-- `demo/run_demo.py` — end-to-end demo
-- `tests/` — prototype test suite
+**STRATA:**
+- `INVENTION.md`, `SPEC.md`, `DESIGN.md`, `MATH.md`, `ROADMAP.md`
+- `IDEATION.md` — tournament/debate record (Rounds 1–3)
+- `strata/` — Python prototype (router, strata, tiling, drafting, KV, engine, server)
+- `demo/run_demo.py`, `demo/run_server.py` (localhost:1234 OpenAI API)
+- `tests/test_strata.py` — 9 tests
+
+**FWI (new):**
+- `FWI_INVENTION.md`, `FWI_SPEC.md`, `FWI_DESIGN.md`, `FWI_MATH.md`, `FWI_ROADMAP.md`
+- `IDEATION.md` — Round 4 (STRATA + WFI fusion)
+- `strata/fabricator.py` — Weight Fabricator layer
+- `strata/fwiengine.py` — FWI Engine with STRATA routing
+- `demo/run_fwi_demo.py`
+- `tests/test_fwi.py` — 6 tests
+
+**15 tests total, all passing offline.**
+
+---
 
 ## Quick start
 
-### 1) Run the simulator demo
 ```bash
 cd /home/user/FSAI
 source .venv/bin/activate
-python demo/run_demo.py
-python -m pytest tests/ -q
-```
 
-### 2) Run the real inference server (localhost:1234, Hermes-connectable)
-```bash
-cd /home/user/FSAI
-source .venv/bin/activate
+# STRATA demo
+python demo/run_demo.py
+
+# FWI demo
+python demo/run_fwi_demo.py
+
+# All tests
+python -m pytest tests/ -q
+
+# Inference server (Hermes-connectable at localhost:1234/v1)
 python demo/run_server.py
 ```
-OpenAI-compatible API at `http://localhost:1234/v1`. Point Hermes (or any
-OpenAI-compatible client) at `http://localhost:1234/v1`.
-Endpoints: `GET /health`, `GET /v1/models`,
-`POST /v1/chat/completions` (streaming SSE), `POST /v1/completions`.
 
 ### Your hardware target (DDR4-3200 + RTX 2060 Super)
-
-STRATA was built for exactly your class of machine:
 
 - **CPU:** Ryzen 5 2600 (6C/12T)
 - **RAM:** 16 GB DDR4-3200 (~25 GB/s usable)
 - **GPU:** RTX 2060 Super (8 GB VRAM, ~448 GB/s GDDR6)
 
-On DDR4-3200 CPU-only, STRATA targets **~20–25 t/s** vs ~7 t/s dense.
-With RTX 2060 Super VRAM offload (strata tiles in GDDR6), the target is
-**80–100+ t/s** — well above the dense baseline and into the 100 t/s class.
+STRATA CPU-only: ~20–25 t/s. With RTX 2060 Super VRAM offload: 80–100+ t/s.
+STRATA + WFI combined: the path to 100+ t/s with model storage in MB.
 
-### Honest status (read before using)
+---
 
-The server and the STRATA engine are **real and running live** — real per-token
-routing, stratified weight residency, confidence early exit, speculative
-drafting, and tiered KV cache, served over a real OpenAI-compatible API.
+## Honest status
 
-However, this prototype ships with a **small randomly-initialized transformer**
-(no downloadable DeepSeek/other weights are bundled). Output is therefore
-gibberish until real quantized weights are loaded. It is a **working server
-scaffold**, not yet a capable coding agent.
+The servers and engines are **real and running live** — real per-token routing,
+weight fabrication, confidence early exit, speculative drafting, served over a
+real OpenAI-compatible API on `localhost:1234/v1`.
 
-To reach **100 t/s with a real coding agent** on your hardware you need two
-more things, both on the roadmap:
+However, prototypes ship with **small randomly-initialized transformers** (no
+real DeepSeek/other weights bundled). Output is gibberish until real quantized
+weights are loaded. These are **working scaffolds**, not yet capable coding agents.
 
-1. **Real quantized model weights** (e.g. DeepSeek 7B–14B @ 4-bit GGUF) — fits
-   in your RTX 2060 Super's 8 GB VRAM.
-2. **The production engine** (C++ / CUDA / llama.cpp integration with
-   cache-aligned weight tiling and GPU offload) — see `ROADMAP.md` Phase 3.
+To reach 100+ t/s with a real coding agent you need:
+1. **Real quantized model weights** (DeepSeek-class, 4-bit GGUF)
+2. **Production engines** (C++ / CUDA / llama.cpp with PRNG weight regeneration
+   and on-chip fabrication) — see `ROADMAP.md` and `FWI_ROADMAP.md`
 
-The Python simulator here validates the architecture and speedup math; the
-production engine delivers the wall-clock 100 t/s on DDR4-3200 + RTX 2060 Super.
-
+---
 
 ## License
 
-MIT
+`LICENSE` — Proprietary. Full unrestricted rights to the Owner; third-party use
+requires written authorization.

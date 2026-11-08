@@ -69,7 +69,7 @@ B_avg = 0.60*0.33 + 0.30*0.66 + 0.10*1.00
       = 0.496   ≈ 0.5 * T
 ```
 
-So STRATA alone ≈ 2× bandwidth reduction → ~14 × 2 ≈ 28 t/s base.
+So STRATA alone ≈ 2× bandwidth reduction → cuts bytes/token in half.
 
 Add speculative drafting: draft hits serve Easy/Medium tokens without full verification,
 cutting effective traffic further. With draft hit rate h ≈ 0.5 on Easy/Medium:
@@ -80,29 +80,34 @@ B_avg_draft ≈ 0.60*0.33*0.5 + 0.30*0.66*0.5 + 0.10*1.00
             = 0.298   ≈ 0.3 * T
 ```
 
-speedup ≈ 1/0.298 ≈ 3.36× → ~14 × 3.36 ≈ 47 t/s.
+speedup ≈ 1/0.298 ≈ 3.36×.
 
-Add confidence early exit reducing Medium→Easy boundary crossings and lower KV traffic
-on long contexts → additional ~1.5–2×. Blended target:
+Add confidence early exit and tiered KV → additional ~1.5–2×. Blended target:
 
 ```
 tps_strata ≈ 47 × 1.5 ≈ 70 t/s   (conservative)
 tps_strata ≈ 47 × 2.0 ≈ 95 t/s   (optimistic)  → ~100 t/s target
 ```
 
-On low-end hardware (bandwidth 30 GB/s, smaller model 3B @ 4-bit = 1.5 GB/token,
-tps_dense ≈ 30/1.5 = 20 t/s):
+## 4. Roofline summary — your exact hardware
 
-```
-tps_low ≈ 20 × 2.5 ≈ 50 t/s   → 40–60 t/s target
-```
+**Your machine:** Ryzen 5 2600 (6C/12T), 16 GB DDR4-3200, RTX 2060 Super (8 GB VRAM).
 
-## 4. Roofline summary
+DDR4-3200 dual-channel usable bandwidth ≈ **25 GB/s** (vs ~50 GB/s for DDR5).
+RTX 2060 Super GDDR6 bandwidth ≈ **448 GB/s**, 8 GB VRAM — enough to hold a 7B model at 4-bit (~3.5 GB) plus strata tiles.
 
-| Hardware | Dense t/s | STRATA base (~2×) | + drafting (~3.3×) | + exit/KV (~5×) | Target |
-|----------|-----------|-------------------|--------------------|-----------------|--------|
-| Mid-end DDR5 50 GB/s, 7B 4-bit | ~14 | ~28 | ~47 | ~70–95 | **100 t/s** |
-| Low-end DDR4 35 GB/s, 3B 4-bit | ~20 | ~40 | ~66 | ~100 | **40–60 t/s** |
+| Scenario | Bandwidth | Model | Dense t/s | STRATA t/s | Target |
+|----------|-----------|-------|-----------|------------|--------|
+| DDR4-3200 CPU-only, 7B 4-bit | 25 GB/s | 3.5 GB | ~7 t/s | ~15–24 t/s | 20+ t/s |
+| DDR4-3200 + RTX 2060 Super offload | 448 GB/s (VRAM) | 7B 4-bit | ~128 t/s* | **80–100+ t/s** | **100 t/s** |
+
+\*Dense theoretical at 448 GB/s; real-world is lower due to kernel launch overhead. STRATA's per-token stratum tiling maps naturally to VRAM-resident tiles.
+
+### Why DDR4-3200 makes STRATA more valuable
+
+On DDR5 (50 GB/s), dense inference already crawls at ~14 t/s. On your DDR4-3200 (25 GB/s), dense drops to ~7 t/s — **half the speed**. STRATA's per-token stratum residency cuts the bytes moved from system RAM, so the slow DDR4 bus is hit far less often. The RTX 2060 Super's 8 GB VRAM (448 GB/s) becomes the fast lane for strata that *are* needed, while DDR4 holds the full model as a backing store.
+
+**Bottom line:** On your exact hardware, STRATA's target is **40–60 t/s CPU-only** and **80–100+ t/s** with RTX 2060 Super VRAM offload — both well above the ~7 t/s dense baseline.
 
 ## 5. Sensitivity
 

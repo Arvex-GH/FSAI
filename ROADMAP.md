@@ -15,11 +15,15 @@
 - Fine-tune the base model if needed so early-exit strata remain accurate.
 
 ## Phase 3 — Production engine (C++ / CUDA / TensorRT / llama.cpp)
-- Cache-aligned weight tiles (e.g. 256 KiB) per stratum; async tile load from RAM
-  into CPU L2/L3 or iGPU VRAM.
+- Cache-aligned weight tiles (e.g. 256 KiB) per stratum; async tile load from
+  system RAM into CPU L2/L3, and from VRAM into GPU compute units.
+- **RTX 2060 Super offload path:** 8 GB VRAM holds hot strata (early/mid) as
+  GDDR6 tiles (~448 GB/s), while DDR4-3200 holds the full model as backing
+  store (~25 GB/s). Easy tokens run entirely in VRAM; hard tokens stream late
+  strata from DDR4 only when needed.
 - Per-stratum execution engine with batch scheduling across difficulty classes.
-- Speculative draft/verify pipeline running on separate CPU cores or iGPU compute
-  units.
+- Speculative draft/verify pipeline running on separate CPU cores or GPU compute
+  units (CUDA kernels on the 2060 Super).
 - Tiered KV cache with eviction and summarization.
 - Integration with llama.cpp / ggml as a backend option.
 

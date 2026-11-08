@@ -31,7 +31,7 @@ def main() -> None:
         easy_share=0.60,
         medium_share=0.30,
         hard_share=0.10,
-        bandwidth_gb_s=50.0,
+        bandwidth_gb_s=25.0,     # DDR4-3200 dual-channel usable (~25 GB/s)
     )
 
     print("=" * 60)

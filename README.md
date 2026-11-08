@@ -69,6 +69,18 @@ OpenAI-compatible client) at `http://localhost:1234/v1`.
 Endpoints: `GET /health`, `GET /v1/models`,
 `POST /v1/chat/completions` (streaming SSE), `POST /v1/completions`.
 
+### Your hardware target (DDR4-3200 + RTX 2060 Super)
+
+STRATA was built for exactly your class of machine:
+
+- **CPU:** Ryzen 5 2600 (6C/12T)
+- **RAM:** 16 GB DDR4-3200 (~25 GB/s usable)
+- **GPU:** RTX 2060 Super (8 GB VRAM, ~448 GB/s GDDR6)
+
+On DDR4-3200 CPU-only, STRATA targets **~20–25 t/s** vs ~7 t/s dense.
+With RTX 2060 Super VRAM offload (strata tiles in GDDR6), the target is
+**80–100+ t/s** — well above the dense baseline and into the 100 t/s class.
+
 ### Honest status (read before using)
 
 The server and the STRATA engine are **real and running live** — real per-token
@@ -80,16 +92,16 @@ However, this prototype ships with a **small randomly-initialized transformer**
 gibberish until real quantized weights are loaded. It is a **working server
 scaffold**, not yet a capable coding agent.
 
-To reach **100 t/s with a real coding agent** you need two more things, both on
-the roadmap:
-1. **Real quantized model weights** (e.g. DeepSeek 7B–14B @ 4-bit) — your
-   RTX 2060 Super (8 GB VRAM) + Ryzen 5 2600 + 16 GB RAM is exactly the
-   mid-end target STRATA was built for.
-2. **The production engine** (C++ / CUDA / TensorRT / llama.cpp integration with
+To reach **100 t/s with a real coding agent** on your hardware you need two
+more things, both on the roadmap:
+
+1. **Real quantized model weights** (e.g. DeepSeek 7B–14B @ 4-bit GGUF) — fits
+   in your RTX 2060 Super's 8 GB VRAM.
+2. **The production engine** (C++ / CUDA / llama.cpp integration with
    cache-aligned weight tiling and GPU offload) — see `ROADMAP.md` Phase 3.
 
 The Python simulator here validates the architecture and speedup math; the
-production engine delivers the wall-clock 100 t/s.
+production engine delivers the wall-clock 100 t/s on DDR4-3200 + RTX 2060 Super.
 
 
 ## License

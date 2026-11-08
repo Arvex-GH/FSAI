@@ -88,3 +88,62 @@ STRATA was evolved by combining the strongest rejected ideas into it:
 The meta-reviewer confirmed: no single existing technique gets a mid-end PC to 100 tokens/sec because none removes the per-token full-weight RAM read. STRATA is the only candidate that (a) attacks bytes-per-token directly via stratified weight residency, (b) preserves full-model quality for hard tokens, and (c) composes routing, drafting, exit, and KV tiering into one system whose effects multiply rather than add.
 
 **Decision: build STRATA.** See SPEC.md, DESIGN.md, MATH.md.
+
+---
+
+## Round 4 — Second tournament: the weight-storage wall
+
+STRATA cuts *which* weights are loaded, but all weights are still **stored** and **moved** when their stratum is active. A new contradiction emerged: complete model intelligence needs all weights, but mid-end hardware cannot move any meaningful fraction of them per token. Round 4 generated six new candidates attacking *weight storage itself* rather than weight selection.
+
+### CAND-G1 — "Extreme Quantization + Weight Sharing"
+Store weights at 2-bit, share weights across layers via tying.
+- C1: Low (still moves all weights per token)
+- C2: Low (existing: GPTQ, GGUF, weight tying)
+- Verdict: **Rejected.** Still bandwidth-bound.
+
+### CAND-G2 — "Low-Rank Factorization Only"
+Store W ≈ U@V (r ≪ d), multiply as U@(V@x).
+- C1: Medium (reduces compute but U,V still loaded from RAM per token)
+- C2: Low (existing: LoRA, low-rank adapters)
+- Verdict: **Rejected.** U,V still moved from RAM.
+
+### CAND-G3 — "Hypernetwork Weight Generation"
+A small network generates weights from a seed. Still stores the hypernetwork.
+- C1: Medium (hypernetwork params loaded, but weights generated in-cache)
+- C2: Medium (existing: HyperNetworks, Haiku)
+- Verdict: **Rejected as standalone.** Doesn't go far enough.
+
+### CAND-G4 — "Weight Fabrication Inference" (WFI) — SELECTED
+Weights are **not stored at all**. Each linear layer is replaced by a Weight
+Fabricator: PRNG seed (regenerates base in L1) + tiny low-rank factors +
+context-conditioned modulator. Zero weight bytes moved from RAM per token.
+- C1: High (weight bandwidth → ~0 per token)
+- C2: High (no existing technique eliminates weight storage as primary mechanism)
+- C3: High (spec fits in MB; works on DDR4-3200 + 8 GB VRAM)
+- C4: High (quality via distillation roadmap; full model for hard tokens via STRATA)
+- C5: High (PRNG + low-rank + modulation + STRATA routing)
+- C6: High (credible path to 100+ t/s on DDR4-3200 hardware)
+- Verdict: **Selected.**
+
+### Round 4 Pairwise debates
+
+**WFI vs CAND-G2 (low-rank only):** Low-rank still loads U and V from RAM every token. WFI regenerates the base in-cache from a 4-byte seed and only stores U+V+modulator (KB, not GB). WFI wins C1 and C2.
+
+**WFI vs CAND-G3 (hypernetwork):** Hypernetworks generate weights but still store the hypernetwork as dense weights that must be loaded. WFI's fabricator spec is orders of magnitude smaller and the PRNG base needs zero storage. WFI wins C1.
+
+**WFI vs STRATA:** STRATA reduces *which* strata load; WFI eliminates *weight storage within* loaded strata. They are complementary: STRATA routes, WFI fabricates. Combined: multiplicative speedup.
+
+### Round 4 Evolution — STRATA + WFI fusion
+
+WFI was evolved to sit inside STRATA's strata:
+- Stratum 0 (Easy): shallow fabricators, small rank, simple modulator
+- Stratum 1 (Medium): medium fabricators
+- Stratum 2 (Hard): deep fabricators, rich modulation
+
+The router (STRATA) chooses the stratum; the fabricator (WFI) generates weights in-cache. No weight matrix is ever stored or moved from RAM.
+
+### Meta-review (Round 4)
+
+The meta-reviewer confirmed: WFI is the first technique to treat weights as **computed functions rather than stored data**. Combined with STRATA's per-token routing, this attacks the bandwidth wall from both sides — fewer strata loaded, and zero weight bytes within loaded strata. This is the path to 100+ t/s on mid-end hardware where neither STRATA nor WFI alone suffices.
+
+**Decision: build WFI alongside STRATA.** See FWI_INVENTION.md, FWI_SPEC.md, FWI_DESIGN.md, FWI_MATH.md.

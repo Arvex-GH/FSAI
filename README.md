@@ -50,6 +50,7 @@ A dense 7B model on the same hardware: ~10–15 t/s. STRATA targets **6–10×**
 
 ## Quick start
 
+### 1) Run the simulator demo
 ```bash
 cd /home/user/FSAI
 source .venv/bin/activate
@@ -57,7 +58,39 @@ python demo/run_demo.py
 python -m pytest tests/ -q
 ```
 
-> The prototype is a **functional algorithmic simulator** in pure Python + NumPy that demonstrates the STRATA control flow and its timing model on a toy transformer. A production engine (C++ / CUDA / TensorRT / llama.cpp integration) is described in `ROADMAP.md`.
+### 2) Run the real inference server (localhost:1234, Hermes-connectable)
+```bash
+cd /home/user/FSAI
+source .venv/bin/activate
+python demo/run_server.py
+```
+OpenAI-compatible API at `http://localhost:1234/v1`. Point Hermes (or any
+OpenAI-compatible client) at `http://localhost:1234/v1`.
+Endpoints: `GET /health`, `GET /v1/models`,
+`POST /v1/chat/completions` (streaming SSE), `POST /v1/completions`.
+
+### Honest status (read before using)
+
+The server and the STRATA engine are **real and running live** — real per-token
+routing, stratified weight residency, confidence early exit, speculative
+drafting, and tiered KV cache, served over a real OpenAI-compatible API.
+
+However, this prototype ships with a **small randomly-initialized transformer**
+(no downloadable DeepSeek/other weights are bundled). Output is therefore
+gibberish until real quantized weights are loaded. It is a **working server
+scaffold**, not yet a capable coding agent.
+
+To reach **100 t/s with a real coding agent** you need two more things, both on
+the roadmap:
+1. **Real quantized model weights** (e.g. DeepSeek 7B–14B @ 4-bit) — your
+   RTX 2060 Super (8 GB VRAM) + Ryzen 5 2600 + 16 GB RAM is exactly the
+   mid-end target STRATA was built for.
+2. **The production engine** (C++ / CUDA / TensorRT / llama.cpp integration with
+   cache-aligned weight tiling and GPU offload) — see `ROADMAP.md` Phase 3.
+
+The Python simulator here validates the architecture and speedup math; the
+production engine delivers the wall-clock 100 t/s.
+
 
 ## License
 

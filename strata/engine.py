@@ -110,11 +110,40 @@ class StratifiedEngine:
         # hidden: (dim,) -> vocab logits
         return hidden @ self.output_head
 
-    def _sample(self, logits: np.ndarray, temperature: float = 1.0) -> int:
+    def _sample(
+        self,
+        logits: np.ndarray,
+        temperature: float = 1.0,
+        top_k: int = 0,
+        repetition_penalty: float = 1.0,
+        recent_ids: Optional[List[int]] = None,
+    ) -> int:
+        logits = logits.copy().astype(np.float64)
+
+        # Repetition penalty: discourage re-emitting recent tokens.
+        if repetition_penalty != 1.0 and recent_ids:
+            for tid in set(recent_ids):
+                if 0 <= tid < self.cfg.vocab_size:
+                    if logits[tid] > 0:
+                        logits[tid] /= repetition_penalty
+                    else:
+                        logits[tid] *= repetition_penalty
+
+        # Top-k truncation.
+        if top_k and 0 < top_k < self.cfg.vocab_size:
+            kth = np.partition(logits, -top_k)[-top_k]
+            logits[logits < kth] = -np.inf
+
         logits = logits / temperature
+        logits = np.where(np.isfinite(logits), logits, -1e9)
         logits = logits - logits.max()
         exp = np.exp(logits)
-        probs = exp / exp.sum()
+        total = exp.sum()
+        if total <= 0 or not np.isfinite(total):
+            # Fallback: uniform.
+            probs = np.full(self.cfg.vocab_size, 1.0 / self.cfg.vocab_size)
+        else:
+            probs = exp / total
         return int(np.random.choice(self.cfg.vocab_size, p=probs))
 
     def _run_strata(self, x: np.ndarray, difficulty: int, now: float,
@@ -152,7 +181,10 @@ class StratifiedEngine:
         return x, strata_reached, exited_early, confidence, bytes_moved
 
     def generate_token(self, hidden: np.ndarray, difficulty: int,
-                       now: float) -> Tuple[int, np.ndarray, TokenTrace]:
+                       now: float, temperature: float = 1.0, top_k: int = 0,
+                       repetition_penalty: float = 1.0,
+                       recent_ids: Optional[List[int]] = None) \
+            -> Tuple[int, np.ndarray, TokenTrace]:
         """Process one token end-to-end. Returns (next_token_id, new_hidden, trace)."""
         token_id = len(self.traces)
         position = token_id
@@ -204,7 +236,13 @@ class StratifiedEngine:
 
         # 6. Output logits + sample.
         logits = self._logits(x.mean(axis=0))
-        next_id = self._sample(logits, temperature=1.0)
+        next_id = self._sample(
+            logits,
+            temperature=temperature,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
+            recent_ids=recent_ids,
+        )
 
         # 7. New hidden for next step (embedding of sampled token + residual).
         new_hidden = self.embed[next_id].copy() + (x.mean(axis=0) * 0.1)

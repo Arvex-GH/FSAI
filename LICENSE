@@ -1,0 +1,58 @@
+PROPRIETARY LICENSE
+===================
+
+STRATA — Stratified Token-Routed Adaptive Inference
+Copyright (C) 2026 Arena Agent Session. All rights reserved.
+
+This software and associated documentation files (the "Software") are
+proprietary and confidential.
+
+1. OWNER RIGHTS
+---------------
+The Owner (the individual or entity that commissioned or lawfully acquired
+this Software) has the full, unrestricted right to:
+
+  a) Use the Software for any purpose, including commercial use;
+  b) Copy, modify, merge, adapt, and create derivative works of the Software;
+  c) Distribute, sell, sublicense, or otherwise transfer the Software and/or
+     derivative works, in source or compiled form, to any third party;
+  d) Sublicense the Software under terms of the Owner's choosing;
+  e) Use the Software to train, fine-tune, or distill other models, including
+     large language models and coding agents;
+  f) Deploy the Software on any infrastructure, including local, cloud, and
+     edge hardware.
+
+The Owner may exercise these rights personally or through employees,
+contractors, and affiliates.
+
+2. THIRD-PARTY RESTRICTIONS
+----------------------------
+Except as expressly authorized by the Owner in writing, no other person or
+entity may:
+
+  a) Copy, modify, or create derivative works of the Software;
+  b) Distribute, sell, sublicense, or transfer the Software or any portion
+     of it;
+  c) Use the Software to provide a service to third parties;
+  d) Reverse engineer, decompile, or disassemble the Software;
+  e) Remove or obscure any proprietary notices contained in the Software.
+
+3. NO WARRANTY
+---------------
+The Software is provided "as is", without warranty of any kind, express or
+implied, including but not limited to the warranties of merchantability,
+fitness for a particular purpose, and noninfringement. In no event shall the
+authors or copyright holders be liable for any claim, damages, or other
+liability, whether in an action of contract, tort, or otherwise, arising
+from, out of, or in connection with the Software.
+
+4. GOVERNING TERMS
+------------------
+Any use of the Software beyond the rights granted in Section 1 requires a
+separate written license from the Owner. This License does not grant any
+trademark rights.
+
+If you are not the Owner, you may not use this Software without obtaining a
+license from the Owner.
+
+-- END OF LICENSE --

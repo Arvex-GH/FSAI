@@ -72,7 +72,7 @@ def _startup() -> None:
         easy_share=0.60,
         medium_share=0.30,
         hard_share=0.10,
-        bandwidth_gb_s=50.0,     # mid-end DDR5 roofline hint
+        bandwidth_gb_s=25.0,     # DDR4-3200 dual-channel usable (~25 GB/s)
     )
     eng = StratifiedEngine(cfg, seed=42, hardware_name="localhost:1234 server")
     eng.load_weights(dummy=True)
